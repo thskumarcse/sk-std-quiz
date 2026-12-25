@@ -11,7 +11,6 @@ export default function InteractivePresent() {
   const [quiz, setQuiz] = useState(null)
   const [result, setResult] = useState(null)
   const [qrUrl, setQrUrl] = useState('')
-  const [joinOrigin, setJoinOrigin] = useState(window.location.origin)
   const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState('')
 
@@ -32,7 +31,6 @@ export default function InteractivePresent() {
       if (!active) {
         return
       }
-      setJoinOrigin(origin)
       const response = await api.get(`/interactive/${quizId}/qr/`, {
         params: { origin },
         responseType: 'blob',
@@ -92,7 +90,6 @@ export default function InteractivePresent() {
     }
   }
 
-  const joinUrl = quiz ? `${joinOrigin}/join/${quiz.join_code}` : ''
   const maxCount = Math.max(1, ...(result?.options || []).map((option) => option.count))
 
   return (
@@ -103,11 +100,7 @@ export default function InteractivePresent() {
           <div>
             <h1 className="font-serif text-3xl">{quiz?.title || 'Interactive Quiz'}</h1>
             {quiz && (
-              <p className="mt-2 text-ink/70">
-                Join code <span className="font-semibold tracking-widest">{quiz.join_code}</span>
-                {' · '}
-                <span className="capitalize">{quiz.status}</span>
-              </p>
+              <p className="mt-2 capitalize text-ink/70">{quiz.status}</p>
             )}
           </div>
           <div className="flex gap-3">
@@ -134,7 +127,7 @@ export default function InteractivePresent() {
             <button type="button" onClick={() => setExpanded(true)} className="mt-3 text-sm text-sea underline">
               Expand QR code
             </button>
-            <p className="mt-2 break-all text-xs text-ink/60">{joinUrl}</p>
+            <p className="mt-2 text-xs text-ink/60">Anyone who scans this QR code can answer.</p>
           </div>
           <div>
             {result ? (
@@ -202,7 +195,6 @@ export default function InteractivePresent() {
           <p className="text-sm uppercase tracking-[0.25em] text-card/70">Scan to join</p>
           <h2 className="mt-3 font-serif text-4xl">{quiz?.title}</h2>
           {qrUrl && <img src={qrUrl} alt="Join QR code" className="mt-8 h-[70vh] w-[70vh] max-w-[90vw] bg-white p-6" />}
-          <p className="mt-6 text-3xl font-semibold tracking-[0.4em]">{quiz?.join_code}</p>
           <button type="button" onClick={() => setExpanded(false)} className="mt-8 rounded border border-card/40 px-4 py-2">
             Close
           </button>

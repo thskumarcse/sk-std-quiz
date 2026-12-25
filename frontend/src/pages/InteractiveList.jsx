@@ -60,7 +60,6 @@ export default function InteractiveList() {
             <thead className="bg-paper text-ink/70">
               <tr>
                 <th className="px-4 py-3 font-semibold">Title</th>
-                <th className="px-4 py-3 font-semibold">Code</th>
                 <th className="px-4 py-3 font-semibold">Questions</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Actions</th>
@@ -70,7 +69,6 @@ export default function InteractiveList() {
               {quizzes.map((quiz) => (
                 <tr key={quiz.id} className="border-t border-rule">
                   <td className="px-4 py-3 font-semibold">{quiz.title}</td>
-                  <td className="px-4 py-3">{quiz.join_code}</td>
                   <td className="px-4 py-3">{quiz.question_count}</td>
                   <td className="px-4 py-3 capitalize">{quiz.status}</td>
                   <td className="px-4 py-3">

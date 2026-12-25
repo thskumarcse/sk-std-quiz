@@ -35,7 +35,6 @@ def serialize_quiz(quiz, include_questions=False):
     payload = {
         "id": quiz.id,
         "title": quiz.title,
-        "join_code": quiz.join_code,
         "status": quiz.status,
         "current_index": quiz.current_index,
         "answer_revealed": quiz.answer_revealed,

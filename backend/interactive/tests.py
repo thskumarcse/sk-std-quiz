@@ -31,7 +31,8 @@ class InteractiveQuizTests(APITestCase):
         created = self.client.post("/api/interactive/", self.payload, format="json")
         self.assertEqual(created.status_code, 201)
         quiz_id = created.data["quiz"]["id"]
-        code = created.data["quiz"]["join_code"]
+        self.assertNotIn("join_code", created.data["quiz"])
+        code = InteractiveQuiz.objects.get(pk=quiz_id).join_code
         self.client.post(f"/api/interactive/{quiz_id}/live/", format="json")
 
         self.client.logout()
@@ -79,7 +80,7 @@ class InteractiveQuizTests(APITestCase):
             "I would start with tokenization.",
         )
         quiz_id = created.data["quiz"]["id"]
-        code = created.data["quiz"]["join_code"]
+        code = InteractiveQuiz.objects.get(pk=quiz_id).join_code
         self.client.post(f"/api/interactive/{quiz_id}/live/", format="json")
 
         self.client.logout()
@@ -108,7 +109,7 @@ class InteractiveQuizTests(APITestCase):
         options = created.data["quiz"]["questions"][0]["options"]
         self.assertEqual([item["label"] for item in options], ["A", "B", "C", "D", "E", "F"])
         quiz_id = created.data["quiz"]["id"]
-        code = created.data["quiz"]["join_code"]
+        code = InteractiveQuiz.objects.get(pk=quiz_id).join_code
         self.client.post(f"/api/interactive/{quiz_id}/live/", format="json")
         self.client.logout()
         joined = self.client.get(f"/api/interactive/join/{code}/")

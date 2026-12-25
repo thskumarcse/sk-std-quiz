@@ -16,7 +16,7 @@ class InteractiveQuestionInline(admin.TabularInline):
 
 @admin.register(InteractiveQuiz)
 class InteractiveQuizAdmin(admin.ModelAdmin):
-    list_display = ("title", "join_code", "status", "created_by")
+    list_display = ("title", "status", "created_by")
     inlines = [InteractiveQuestionInline]
 
 
