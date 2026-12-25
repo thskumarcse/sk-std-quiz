@@ -1,0 +1,7 @@
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.sqlite3*
+frontend/dist
+backend/accounts/temp_account.txt
+.git
