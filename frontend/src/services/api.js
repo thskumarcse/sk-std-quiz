@@ -1,7 +1,9 @@
 import axios from 'axios'
 
+const apiOrigin = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: apiOrigin ? `${apiOrigin}/api` : '/api',
   withCredentials: true,
   xsrfCookieName: 'csrftoken',
   xsrfHeaderName: 'X-CSRFToken',
@@ -10,8 +12,18 @@ const api = axios.create({
   },
 })
 
+let csrfToken = ''
+
+api.interceptors.request.use((config) => {
+  if (csrfToken) {
+    config.headers['X-CSRFToken'] = csrfToken
+  }
+  return config
+})
+
 export async function ensureCsrf() {
-  await api.get('/auth/csrf/')
+  const response = await api.get('/auth/csrf/')
+  csrfToken = response.data.csrfToken || csrfToken
 }
 
 export async function downloadFile(path, filename) {
