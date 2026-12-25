@@ -1,12 +1,25 @@
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = "django-insecure-m!-!f0zvsss6+s&591s0adti*zn)j#xaqt48_hdt7dl+6$=gwm"
+ON_RAILWAY = "RAILWAY_ENVIRONMENT_ID" in os.environ
 
-DEBUG = True
+# Local development keeps the previous defaults. On Railway a real key is required.
+SECRET_KEY = (
+    os.environ["SECRET_KEY"]
+    if ON_RAILWAY
+    else os.environ.get("SECRET_KEY", "django-insecure-local-development-only")
+)
+
+DEBUG = os.environ.get("DEBUG", "false" if ON_RAILWAY else "true").lower() == "true"
 
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+PUBLIC_DOMAIN = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+if PUBLIC_DOMAIN:
+    ALLOWED_HOSTS += [PUBLIC_DOMAIN, "healthcheck.railway.app"]
+
+FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -29,6 +42,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -60,7 +74,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "NAME": os.environ.get("SQLITE_PATH", BASE_DIR / "db.sqlite3"),
         "OPTIONS": {
             "timeout": 20,
         },
@@ -82,6 +96,10 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+# Serves the built React app (index.html, assets, icons) from the site root.
+if FRONTEND_DIST.is_dir():
+    WHITENOISE_ROOT = FRONTEND_DIST
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 def classroom_origins():
@@ -107,6 +125,12 @@ CORS_ALLOWED_ORIGINS = classroom_origins()
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = classroom_origins()
 CSRF_COOKIE_HTTPONLY = False
+if PUBLIC_DOMAIN:
+    CSRF_TRUSTED_ORIGINS.append(f"https://{PUBLIC_DOMAIN}")
+if ON_RAILWAY:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 

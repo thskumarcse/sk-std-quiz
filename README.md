@@ -58,3 +58,15 @@ The academic structure is School → Department → Program → Semester. Adding
 Faculty can add and edit questions, and upload questions from the CSV template. Only the administrator can delete questions. The administrator can also add, edit, upload, and delete questions from the Questions menu.
 
 Quiz scheduling, the examination screen, and results come in later milestones.
+
+## Deploying on Railway
+
+The `Dockerfile` builds the React app and serves it from Django as one website.
+
+| Variable | Purpose |
+| --- | --- |
+| `SECRET_KEY` | Django secret key (required) |
+| `SQLITE_PATH` | Database file on a volume, for example `/data/db.sqlite3` |
+| `ADMIN_PASSWORD` | Creates the first administrator, `admin`, when none exists |
+
+Do not run `seed_demo` on a public site: its accounts can be claimed with the dates of birth listed above.
