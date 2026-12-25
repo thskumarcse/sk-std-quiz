@@ -1,0 +1,7 @@
+Role	ID	Date of birth
+Administrator	skumar	01-01-1990
+Faculty	EMP001	15-05-1985
+Student	21CS001	12-08-2004
+Student	21CS002	03-11-2004
+
+

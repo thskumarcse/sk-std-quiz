@@ -1,0 +1,7 @@
+The result reports use the logo in this folder.
+
+Current logo file:
+rgu_logo_1.jpeg
+
+You can also save a replacement as:
+university_logo.png
