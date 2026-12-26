@@ -88,15 +88,67 @@ class InteractiveQuizTests(APITestCase):
         self.assertEqual(joined.data["question"]["answer_view"], "")
 
         self.client.force_login(self.faculty)
+        question_id = created.data["quiz"]["questions"][0]["id"]
         revealed = self.client.post(
             f"/api/interactive/{quiz_id}/reveal/",
-            {"revealed": True},
+            {"revealed": True, "question_id": question_id},
             format="json",
         )
         self.assertEqual(revealed.status_code, 200)
         self.client.logout()
         shown = self.client.get(f"/api/interactive/join/{code}/")
         self.assertEqual(shown.data["question"]["answer_view"], "I would start with tokenization.")
+
+    def test_participant_can_move_through_questions_without_the_presenter(self):
+        self.payload["questions"].append(
+            {
+                "question_text": "Which tool should we use?",
+                "options": [
+                    {"option_text": "Notebook"},
+                    {"option_text": "Slides"},
+                ],
+            }
+        )
+        self.client.force_login(self.faculty)
+        created = self.client.post("/api/interactive/", self.payload, format="json")
+        self.assertEqual(created.status_code, 201)
+        quiz_id = created.data["quiz"]["id"]
+        code = InteractiveQuiz.objects.get(pk=quiz_id).join_code
+        self.client.post(f"/api/interactive/{quiz_id}/live/", format="json")
+        self.client.logout()
+
+        first = self.client.get(f"/api/interactive/join/{code}/", {"question_index": 0})
+        self.assertEqual(first.data["question"]["question_text"], "Which topic should we cover next?")
+        answer = self.client.post(
+            f"/api/interactive/join/{code}/answer/",
+            {
+                "participant_key": "participant-two",
+                "question_id": first.data["question"]["id"],
+                "option_id": first.data["question"]["options"][0]["id"],
+            },
+            format="json",
+        )
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(answer.data["results"]["responses"], 1)
+
+        second = self.client.get(f"/api/interactive/join/{code}/", {"question_index": 1})
+        self.assertEqual(second.data["question"]["question_text"], "Which tool should we use?")
+        later = self.client.post(
+            f"/api/interactive/join/{code}/answer/",
+            {
+                "participant_key": "participant-two",
+                "question_id": second.data["question"]["id"],
+                "option_id": second.data["question"]["options"][1]["id"],
+            },
+            format="json",
+        )
+        self.assertEqual(later.status_code, 200)
+
+        self.client.force_login(self.faculty)
+        results = self.client.get(f"/api/interactive/{quiz_id}/results/", {"index": 1})
+        self.assertEqual(results.data["question"]["question_text"], "Which tool should we use?")
+        counts = {item["label"]: item["count"] for item in results.data["question"]["options"]}
+        self.assertEqual(counts["B"], 1)
 
     def test_question_can_have_more_than_four_options(self):
         self.payload["questions"][0]["options"] = [

@@ -42,7 +42,7 @@ export default function InteractiveList() {
           <div>
             <h1 className="font-serif text-3xl">Interactive Quiz</h1>
             <p className="mt-2 text-ink/70">
-              Run a live classroom quiz. Project the QR code, and anyone who opens it can answer.
+              Run a live classroom quiz. Project the QR code. Anyone who opens it can answer and move through the questions.
             </p>
           </div>
           <Link to={`${basePath}/new`} className="rounded bg-sea px-4 py-2 font-semibold text-card">

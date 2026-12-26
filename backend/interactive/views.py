@@ -48,6 +48,7 @@ def serialize_quiz(quiz, include_questions=False):
                 "order": question.order,
                 "question_text": question.question_text,
                 "answer_view": question.answer_view,
+                "answer_revealed": question.answer_revealed,
                 "options": [
                     {
                         "id": option.id,
@@ -87,12 +88,32 @@ def save_questions(quiz, questions):
         quiz.save(update_fields=["current_index", "updated_at"])
 
 
+def quiz_questions(quiz):
+    return list(quiz.questions.all())
+
+
+def question_at(quiz, index):
+    questions = quiz_questions(quiz)
+    if not questions:
+        return None
+    if index < 0 or index >= len(questions):
+        return None
+    return questions[index]
+
+
 def current_question(quiz):
-    questions = list(quiz.questions.all())
+    questions = quiz_questions(quiz)
     if not questions:
         return None
     index = min(quiz.current_index, len(questions) - 1)
     return questions[index]
+
+
+def parse_index(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def question_results(question):
@@ -120,6 +141,7 @@ def question_results(question):
         "order": question.order,
         "question_text": question.question_text,
         "answer_view": question.answer_view,
+        "answer_revealed": question.answer_revealed,
         "options": options,
         "responses": total,
     }
@@ -226,7 +248,9 @@ class InteractiveLiveView(APIView):
             )
         quiz.status = InteractiveQuiz.Status.LIVE
         quiz.answer_revealed = False
-        quiz.save(update_fields=["status", "answer_revealed", "updated_at"])
+        quiz.current_index = 0
+        quiz.save(update_fields=["status", "answer_revealed", "current_index", "updated_at"])
+        quiz.questions.update(answer_revealed=False)
         return Response({"quiz": serialize_quiz(quiz, include_questions=True)})
 
 
@@ -257,8 +281,7 @@ class InteractiveQuestionView(APIView):
         if index < 0 or index > last:
             return Response({"detail": "Choose a question."}, status=status.HTTP_400_BAD_REQUEST)
         quiz.current_index = index
-        quiz.answer_revealed = False
-        quiz.save(update_fields=["current_index", "answer_revealed", "updated_at"])
+        quiz.save(update_fields=["current_index", "updated_at"])
         return Response({"quiz": serialize_quiz(quiz, include_questions=True)})
 
 
@@ -269,13 +292,20 @@ class InteractiveRevealView(APIView):
         quiz = quiz_queryset(request.user).filter(pk=quiz_id).first()
         if quiz is None:
             return Response({"detail": "Interactive quiz not found."}, status=status.HTTP_404_NOT_FOUND)
-        question = current_question(quiz)
+        try:
+            question_id = int(request.data.get("question_id"))
+        except (TypeError, ValueError):
+            question = current_question(quiz)
+        else:
+            question = quiz.questions.filter(pk=question_id).first()
         if question is None or not question.answer_view:
             return Response(
                 {"detail": "This question has no answer or view to show."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        quiz.answer_revealed = bool(request.data.get("revealed", True))
+        question.answer_revealed = bool(request.data.get("revealed", True))
+        question.save(update_fields=["answer_revealed"])
+        quiz.answer_revealed = question.answer_revealed
         quiz.save(update_fields=["answer_revealed", "updated_at"])
         return Response({"quiz": serialize_quiz(quiz), "question": question_results(question)})
 
@@ -287,10 +317,14 @@ class InteractiveResultsView(APIView):
         quiz = quiz_queryset(request.user).filter(pk=quiz_id).first()
         if quiz is None:
             return Response({"detail": "Interactive quiz not found."}, status=status.HTTP_404_NOT_FOUND)
-        question = current_question(quiz)
+        index = parse_index(request.query_params.get("index"), quiz.current_index)
+        question = question_at(quiz, index) or current_question(quiz)
+        payload = serialize_quiz(quiz)
+        if question is not None:
+            payload["current_index"] = quiz_questions(quiz).index(question)
         return Response(
             {
-                "quiz": serialize_quiz(quiz),
+                "quiz": payload,
                 "question": question_results(question) if question else None,
             }
         )
@@ -329,26 +363,34 @@ class InteractiveJoinView(APIView):
         quiz = public_quiz(code)
         if quiz is None:
             return Response({"detail": "This interactive quiz was not found."}, status=status.HTTP_404_NOT_FOUND)
-        question = current_question(quiz) if quiz.status == InteractiveQuiz.Status.LIVE else None
+        questions = quiz_questions(quiz)
+        index = parse_index(request.query_params.get("question_index"), 0)
+        if questions:
+            index = min(max(index, 0), len(questions) - 1)
+        else:
+            index = 0
+        question = questions[index] if quiz.status == InteractiveQuiz.Status.LIVE and questions else None
         participant_key = request.query_params.get("participant_key", "")
         selected_option_id = None
         if question and participant_key:
             response = question.responses.filter(participant_key=participant_key).first()
             if response:
                 selected_option_id = response.option_id
+        results = question_results(question) if question else None
         return Response(
             {
                 "title": quiz.title,
                 "status": quiz.status,
-                "current_index": quiz.current_index,
-                "question_count": quiz.questions.count(),
+                "question_index": index,
+                "question_count": len(questions),
                 "selected_option_id": selected_option_id,
+                "results": results,
                 "question": (
                     {
                         "id": question.id,
                         "order": question.order,
                         "question_text": question.question_text,
-                        "answer_view": question.answer_view if quiz.answer_revealed else "",
+                        "answer_view": question.answer_view if question.answer_revealed else "",
                         "options": [
                             {
                                 "id": option.id,
@@ -381,17 +423,14 @@ class InteractiveAnswerView(APIView):
         participant_key = str(request.data.get("participant_key") or "").strip()
         if len(participant_key) < 8 or len(participant_key) > 64:
             return Response({"detail": "Open the quiz again from this device."}, status=status.HTTP_400_BAD_REQUEST)
-        question = current_question(quiz)
         try:
             question_id = int(request.data.get("question_id"))
             option_id = int(request.data.get("option_id"))
         except (TypeError, ValueError):
             return Response({"detail": "Choose an option."}, status=status.HTTP_400_BAD_REQUEST)
-        if question is None or question.id != question_id:
-            return Response(
-                {"detail": "The presenter has moved to another question."},
-                status=status.HTTP_409_CONFLICT,
-            )
+        question = quiz.questions.filter(pk=question_id).first()
+        if question is None:
+            return Response({"detail": "Choose a question."}, status=status.HTTP_400_BAD_REQUEST)
         option = question.options.filter(pk=option_id).first()
         if option is None:
             return Response({"detail": "Choose an option."}, status=status.HTTP_400_BAD_REQUEST)
@@ -400,4 +439,10 @@ class InteractiveAnswerView(APIView):
             participant_key=participant_key,
             defaults={"option": option},
         )
-        return Response({"detail": "Answer recorded.", "selected_option_id": option.id})
+        return Response(
+            {
+                "detail": "Answer recorded.",
+                "selected_option_id": option.id,
+                "results": question_results(question),
+            }
+        )

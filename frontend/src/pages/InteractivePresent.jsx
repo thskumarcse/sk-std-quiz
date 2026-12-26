@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import DashboardLayout from '../components/DashboardLayout'
+import PollBarChart from '../components/PollBarChart'
 import { useAuth } from '../context/AuthContext'
 import api, { ensureCsrf, getErrorMessage } from '../services/api'
 
@@ -10,14 +11,20 @@ export default function InteractivePresent() {
   const basePath = user.role === 'admin' ? '/admin/interactive' : '/faculty/interactive'
   const [quiz, setQuiz] = useState(null)
   const [result, setResult] = useState(null)
+  const [viewIndex, setViewIndex] = useState(0)
   const [qrUrl, setQrUrl] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshedAt, setRefreshedAt] = useState('')
 
-  async function loadResults() {
-    const response = await api.get(`/interactive/${quizId}/results/`)
+  async function loadResults(index = viewIndex) {
+    const response = await api.get(`/interactive/${quizId}/results/`, {
+      params: { index },
+    })
     setQuiz(response.data.quiz)
     setResult(response.data.question)
+    setRefreshedAt(new Date().toLocaleTimeString())
   }
 
   useEffect(() => {
@@ -40,16 +47,16 @@ export default function InteractivePresent() {
       }
       setQrUrl(URL.createObjectURL(response.data))
     }
-    loadResults().catch((err) => setError(getErrorMessage(err, 'Could not open the interactive quiz.')))
+    loadResults(viewIndex).catch((err) => setError(getErrorMessage(err, 'Could not open the interactive quiz.')))
     loadQr().catch((err) => setError(getErrorMessage(err, 'Could not create the QR code.')))
     const timer = window.setInterval(() => {
-      loadResults().catch(() => {})
+      loadResults(viewIndex).catch(() => {})
     }, 2000)
     return () => {
       active = false
       window.clearInterval(timer)
     }
-  }, [quizId])
+  }, [quizId, viewIndex])
 
   useEffect(() => () => {
     if (qrUrl) {
@@ -62,35 +69,40 @@ export default function InteractivePresent() {
     try {
       await ensureCsrf()
       await api.post(`/interactive/${quizId}/${nextStatus}/`)
-      await loadResults()
+      if (nextStatus === 'live') {
+        setViewIndex(0)
+      }
+      await loadResults(nextStatus === 'live' ? 0 : viewIndex)
     } catch (err) {
       setError(getErrorMessage(err, 'Could not update the interactive quiz.'))
     }
   }
 
   async function setRevealed(revealed) {
+    if (!result) {
+      return
+    }
     setError('')
     try {
       await ensureCsrf()
-      await api.post(`/interactive/${quizId}/reveal/`, { revealed })
-      await loadResults()
+      await api.post(`/interactive/${quizId}/reveal/`, { revealed, question_id: result.id })
+      await loadResults(viewIndex)
     } catch (err) {
       setError(getErrorMessage(err, 'Could not update the answer.'))
     }
   }
 
-  async function showQuestion(index) {
+  async function refreshResults() {
+    setRefreshing(true)
     setError('')
     try {
-      await ensureCsrf()
-      await api.post(`/interactive/${quizId}/question/`, { current_index: index })
-      await loadResults()
+      await loadResults(viewIndex)
     } catch (err) {
-      setError(getErrorMessage(err, 'Could not change the question.'))
+      setError(getErrorMessage(err, 'Could not refresh the poll result.'))
+    } finally {
+      setRefreshing(false)
     }
   }
-
-  const maxCount = Math.max(1, ...(result?.options || []).map((option) => option.count))
 
   return (
     <DashboardLayout title="Interactive Quiz">
@@ -102,8 +114,19 @@ export default function InteractivePresent() {
             {quiz && (
               <p className="mt-2 capitalize text-ink/70">{quiz.status}</p>
             )}
+            <p className="mt-2 max-w-xl text-sm text-ink/70">
+              Participants move through the questions on their own phones. Use this page to watch each poll.
+            </p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={refreshResults}
+              disabled={refreshing}
+              className="rounded border border-sea px-4 py-2 text-sm font-semibold text-sea disabled:opacity-60"
+            >
+              {refreshing ? 'Refreshing…' : 'Refresh results'}
+            </button>
             {quiz?.status !== 'live' && (
               <button type="button" onClick={() => setLive('live')} className="rounded bg-sea px-4 py-2 text-sm font-semibold text-card">
                 Start live
@@ -127,30 +150,20 @@ export default function InteractivePresent() {
             <button type="button" onClick={() => setExpanded(true)} className="mt-3 text-sm text-sea underline">
               Expand QR code
             </button>
-            <p className="mt-2 text-xs text-ink/60">Anyone who scans this QR code can answer.</p>
+            <p className="mt-2 text-xs text-ink/60">Anyone who scans this QR code can answer and continue.</p>
           </div>
           <div>
             {result ? (
               <>
-                <p className="text-sm text-ink/60">
-                  Question {result.order} of {quiz?.question_count} · {result.responses} response{result.responses === 1 ? '' : 's'}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm text-ink/60">
+                    Question {result.order} of {quiz?.question_count}
+                  </p>
+                  {refreshedAt && <p className="text-xs text-ink/50">Updated {refreshedAt}</p>}
+                </div>
                 <h2 className="mt-2 font-serif text-2xl">{result.question_text}</h2>
-                <div className="mt-5 grid gap-3">
-                  {result.options.map((option) => (
-                    <div key={option.id}>
-                      <div className="mb-1 flex justify-between text-sm">
-                        <span className="pr-3">{option.label}. {option.option_text}</span>
-                        <span>{option.count} · {option.percentage}%</span>
-                      </div>
-                      <div className="h-8 overflow-hidden rounded bg-paper">
-                        <div
-                          className="h-full bg-sea"
-                          style={{ width: `${(option.count / maxCount) * 100}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
+                <div className="mt-5">
+                  <PollBarChart options={result.options} responses={result.responses} />
                 </div>
                 {result.answer_view && (
                   <div className="mt-5 rounded-xl border border-rule bg-paper p-4">
@@ -158,26 +171,26 @@ export default function InteractivePresent() {
                     <p className="mt-2 whitespace-pre-wrap">{result.answer_view}</p>
                     <button
                       type="button"
-                      onClick={() => setRevealed(!quiz?.answer_revealed)}
+                      onClick={() => setRevealed(!result.answer_revealed)}
                       className="mt-3 rounded border border-sea px-3 py-1.5 text-sm font-semibold text-sea"
                     >
-                      {quiz?.answer_revealed ? 'Hide from participants' : 'Show to participants'}
+                      {result.answer_revealed ? 'Hide from participants' : 'Show to participants'}
                     </button>
                   </div>
                 )}
                 <div className="mt-5 flex gap-3">
                   <button
                     type="button"
-                    disabled={!quiz || quiz.current_index === 0}
-                    onClick={() => showQuestion(quiz.current_index - 1)}
+                    disabled={viewIndex === 0}
+                    onClick={() => setViewIndex(viewIndex - 1)}
                     className="rounded border border-sea px-3 py-1.5 text-sm font-semibold text-sea disabled:opacity-40"
                   >
                     Previous
                   </button>
                   <button
                     type="button"
-                    disabled={!quiz || quiz.current_index >= quiz.question_count - 1}
-                    onClick={() => showQuestion(quiz.current_index + 1)}
+                    disabled={!quiz || viewIndex >= quiz.question_count - 1}
+                    onClick={() => setViewIndex(viewIndex + 1)}
                     className="rounded border border-sea px-3 py-1.5 text-sm font-semibold text-sea disabled:opacity-40"
                   >
                     Next

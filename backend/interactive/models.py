@@ -43,6 +43,7 @@ class InteractiveQuestion(models.Model):
     order = models.PositiveSmallIntegerField(default=1)
     question_text = models.TextField()
     answer_view = models.TextField(blank=True)
+    answer_revealed = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["order", "id"]

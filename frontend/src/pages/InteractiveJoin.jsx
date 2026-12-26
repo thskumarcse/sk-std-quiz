@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import PollBarChart from '../components/PollBarChart'
 import api, { ensureCsrf, getErrorMessage } from '../services/api'
 
 function participantKey() {
@@ -12,27 +13,50 @@ function participantKey() {
   return created
 }
 
+function progressKey(code) {
+  return `interactive-progress-${code}`
+}
+
+function readProgress(code) {
+  const stored = Number(window.localStorage.getItem(progressKey(code)))
+  return Number.isInteger(stored) && stored >= 0 ? stored : 0
+}
+
 export default function InteractiveJoin() {
   const { code } = useParams()
   const [session, setSession] = useState(null)
+  const [questionIndex, setQuestionIndex] = useState(() => readProgress(code))
+  const [finished, setFinished] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const key = participantKey()
 
-  async function load() {
+  async function load(index = questionIndex) {
     const response = await api.get(`/interactive/join/${code}/`, {
-      params: { participant_key: key },
+      params: { participant_key: key, question_index: index },
     })
     setSession(response.data)
+    return response.data
   }
 
   useEffect(() => {
-    load().catch((err) => setError(getErrorMessage(err, 'Could not open this interactive quiz.')))
+    setQuestionIndex(readProgress(code))
+    setFinished(false)
+  }, [code])
+
+  useEffect(() => {
+    load(questionIndex).catch((err) => setError(getErrorMessage(err, 'Could not open this interactive quiz.')))
     const timer = window.setInterval(() => {
-      load().catch(() => {})
+      load(questionIndex).catch(() => {})
     }, 2000)
     return () => window.clearInterval(timer)
-  }, [code])
+  }, [code, questionIndex])
+
+  function goTo(index) {
+    setFinished(false)
+    setQuestionIndex(index)
+    window.localStorage.setItem(progressKey(code), String(index))
+  }
 
   async function choose(optionId) {
     if (!session?.question) {
@@ -47,13 +71,16 @@ export default function InteractiveJoin() {
         question_id: session.question.id,
         option_id: optionId,
       })
-      await load()
+      await load(questionIndex)
     } catch (err) {
       setError(getErrorMessage(err, 'Could not record the answer.'))
     } finally {
       setBusy(false)
     }
   }
+
+  const lastIndex = Math.max(0, (session?.question_count || 1) - 1)
+  const answered = Boolean(session?.selected_option_id)
 
   return (
     <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-4 py-8">
@@ -67,7 +94,20 @@ export default function InteractiveJoin() {
             : 'Waiting for the presenter to start.'}
         </p>
       )}
-      {session?.status === 'live' && session.question && (
+      {session?.status === 'live' && finished && (
+        <section className="mt-6 rounded-xl border border-rule bg-card p-5">
+          <h2 className="font-serif text-2xl">You have finished</h2>
+          <p className="mt-2 text-ink/70">Thank you. You can go back if you want to change an answer.</p>
+          <button
+            type="button"
+            onClick={() => goTo(lastIndex)}
+            className="mt-4 rounded border border-sea px-4 py-2 text-sm font-semibold text-sea"
+          >
+            Back to the last question
+          </button>
+        </section>
+      )}
+      {session?.status === 'live' && !finished && session.question && (
         <section className="mt-6">
           <p className="text-sm text-ink/60">Question {session.question.order} of {session.question_count}</p>
           <h2 className="mt-2 font-serif text-2xl">{session.question.question_text}</h2>
@@ -88,8 +128,13 @@ export default function InteractiveJoin() {
               )
             })}
           </div>
-          {session.selected_option_id && (
-            <p className="mt-4 text-sm text-sea">Answer recorded. You can change it while this question is open.</p>
+          {answered && (
+            <p className="mt-4 text-sm text-sea">Answer recorded. You can change it, then continue.</p>
+          )}
+          {answered && session.results && (
+            <div className="mt-5">
+              <PollBarChart options={session.results.options} responses={session.results.responses} />
+            </div>
           )}
           {session.question.answer_view && (
             <div className="mt-5 rounded-xl border border-rule bg-card p-4">
@@ -97,6 +142,30 @@ export default function InteractiveJoin() {
               <p className="mt-2 whitespace-pre-wrap">{session.question.answer_view}</p>
             </div>
           )}
+          <div className="mt-5 flex gap-3">
+            <button
+              type="button"
+              disabled={questionIndex === 0}
+              onClick={() => goTo(questionIndex - 1)}
+              className="rounded border border-sea px-4 py-2 text-sm font-semibold text-sea disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={!answered}
+              onClick={() => {
+                if (questionIndex >= lastIndex) {
+                  setFinished(true)
+                  return
+                }
+                goTo(questionIndex + 1)
+              }}
+              className="rounded bg-sea px-4 py-2 text-sm font-semibold text-card disabled:opacity-40"
+            >
+              {questionIndex >= lastIndex ? 'Finish' : 'Next'}
+            </button>
+          </div>
         </section>
       )}
     </main>
